@@ -1,7 +1,8 @@
 import { Task, RepeatRule, Priority } from '../types';
 import { offline, defaultLists } from '../sync/store';
-import { uid } from '../sync/model';
+import { decodeRecord, uid } from '../sync/model';
 import { completionChanges } from './recurrence';
+import { sortTasksByDate } from '../utils/taskOrder';
 
 function base(title:string,listId:string):Task {const now=Math.floor(Date.now()/1000);return {id:uid(),title,description:'',list_id:listId,completed:false,priority:Priority.None,due_date:null,reminder:null,repeat_rule:null,tags:[],parent_id:null,order:0,is_deleted:false,created_at:now,updated_at:now,completed_at:null};}
 function descendants(tasks:Task[],id:string):Task[]{const result:Task[]=[];const queue=[id],visited=new Set<string>([id]);while(queue.length){const parent=queue.shift();for(const task of tasks){if(task.parent_id===parent&&!visited.has(task.id)){visited.add(task.id);result.push(task);queue.push(task.id);}}}return result;}
@@ -15,7 +16,7 @@ export const taskService = {
     tasks=tasks.map(t=>({...t,tags:(t.tags||[]).filter(id=>tags.has(id))}));
     if(listId==='smart_trash')return tasks.filter(t=>t.is_deleted).sort((a,b)=>b.updated_at-a.updated_at);
     tasks=tasks.filter(t=>!t.is_deleted);
-    if(listId==='smart_completed')return tasks.filter(t=>t.completed).sort((a,b)=>(b.completed_at||0)-(a.completed_at||0));
+    if(listId==='smart_completed')return sortTasksByDate(tasks.filter(t=>t.completed));
     if(listId==='smart_today'||listId==='smart_week'){
       const start=new Date();start.setHours(0,0,0,0);const end=new Date(start);end.setDate(end.getDate()+(listId==='smart_week'?7:0));end.setHours(23,59,59,999);
       tasks=tasks.filter(t=>(!t.completed&&t.due_date!==null&&t.due_date<=end.getTime()/1000)||(t.completed&&(t.completed_at||0)>=start.getTime()/1000&&(t.completed_at||0)<=end.getTime()/1000));
@@ -89,9 +90,14 @@ export const taskService = {
   async deleteTaskPermanently(id:string):Promise<void>{const t=await this.getTask(id);const tasks=offline.values<Task>('task');await offline.batch([t,...descendants(tasks,id)].map(task=>({kind:'task',id:task.id,value:{__deleted:true}})));},
   async emptyTrash():Promise<void>{await offline.batch(offline.values<Task>('task').filter(t=>t.is_deleted).map(t=>({kind:'task',id:t.id,value:{__deleted:true}})));},
   async toggleTask(id: string): Promise<Task> {
-    const task = await this.getTask(id);
-    const changes = await completionChanges(task, offline.values<Task>('task'), Math.floor(Date.now() / 1000), new Set(offline.recordIds('task')));
-    await offline.batch(changes);
+    await offline.initialize();
+    await offline.batch(state => {
+      const records = Object.values(state.records).filter(record => record.kind === 'task');
+      const tasks = records.filter(record => record.fields.__deleted?.value !== true).map(record => decodeRecord<Task>(record));
+      const task = tasks.find(item => item.id === id);
+      if (!task) throw new Error('任务不存在或已永久删除');
+      return completionChanges(task, tasks, Math.floor(Date.now() / 1000), new Set(records.map(record => record.id)));
+    });
     return this.getTask(id);
   }
 };

@@ -30,3 +30,9 @@ Add `tests/*.test.ts` sync cases or Rust `#[test]`/`#[tokio::test]` cases for ch
 ## Commit & Pull Request Guidelines
 
 Use concise `feat:`, `fix:`, `docs:`, or `ci:` subjects with optional scopes. Describe behavior, validation, relevant issues, and visible UI changes. Follow `TODO.md` and `docs/WORK-STATUS.md`; update them when scope or results change. Never commit credentials, databases, backups, or runtime artifacts. Production deployment is separate from source commits.
+
+## Android and macOS Trial Releases
+
+Build Android and Apple Silicon macOS together from the same committed revision on a release branch linked to its GitHub Issue. For each trial delivery, increment each platform's patch version by one from its last delivered installer (for example, macOS 0.2.1 → 0.2.2 and Android 0.1.1 → 0.1.2). Increment Android `versionCode` by one. Keep the macOS Tauri configuration, desktop Cargo manifest and lock, and frontend package manifest and lock versions aligned. Retry failed builds at the same intended versions until both signed installers are verified.
+
+Use the existing release signing key for Android upgrades and the macOS trial workflow for Apple Silicon. Verify the versions inside the signed artifacts, record the source revision and SHA-256 for both packages, and link the downloads in the release Issue. Keep signing material and production task data outside Git and build artifacts. Record device testing separately from build verification.

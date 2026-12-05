@@ -30,7 +30,10 @@ import { useClickOutside } from '../../hooks/useClickOutside';
 import { formatTaskDateTime } from '../../utils/date';
 import { getPriorityLabel, getPriorityTextClass } from '../../utils/priority';
 import { groupTasks, getSortedGroupNames } from '../../utils/taskGrouping';
+import { useLocalDay } from '../../hooks/useLocalDay';
+
 export default function TaskList() {
+  const day = useLocalDay();
   const { compactNavigation, drawerDetails } = useResponsiveLayout();
   const { navigationDrawerOpen, setNavigationDrawerOpen } = useAppStore();
   const isSidebarCollapsed = useAppStore(state => state.isSidebarCollapsed);
@@ -267,7 +270,7 @@ export default function TaskList() {
       groups[target].splice(index + 1, 0, task);
     }
     return sortedNames.map(name => ({ name, tasks: groups[name] }));
-  }, [localTasks, isAllView, isTodayView, isWeekView, isTrashView, insertions, editingTaskId]);
+  }, [day, localTasks, isAllView, isTodayView, isWeekView, isTrashView, insertions, editingTaskId]);
 
   const renderTask = (task: Task) => (
     <TaskItem key={task.id} task={task}

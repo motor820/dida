@@ -1,6 +1,14 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { emptyState, LocalState } from './model';
-export const native = isTauri();
+import { android, androidCall } from './android';
+
+export const native = isTauri() || android;
+export const hasNativeSession = () => android
+  ? androidCall<boolean>('hasSession')
+  : invoke<boolean>('sync_has_session');
+export const forgetNativeSession = () => android
+  ? androidCall<void>('forgetSession')
+  : invoke<void>('sync_forget_session');
 let database: Promise<IDBDatabase> | undefined;
 function idb(): Promise<IDBDatabase> {
   if (!database) database = new Promise((resolve, reject) => {
@@ -13,7 +21,8 @@ function idb(): Promise<IDBDatabase> {
 }
 export async function loadState(): Promise<LocalState> {
   let raw: string | undefined | null;
-  if (native) raw = await invoke<string | null>('sync_local_load');
+  if (android) raw = await androidCall<string | null>('load');
+  else if (native) raw = await invoke<string | null>('sync_local_load');
   else {
     const db = await idb();
     raw = await new Promise<string | undefined>((resolve, reject) => {
@@ -29,6 +38,7 @@ export async function loadState(): Promise<LocalState> {
 }
 export async function saveState(value: LocalState): Promise<void> {
   const raw = JSON.stringify(value);
+  if (android) return androidCall<void>('save', { value: raw });
   if (native) return invoke('sync_local_save', { value: raw });
   const db = await idb();
   await new Promise<void>((resolve, reject) => {

@@ -26,6 +26,13 @@ test('equal dates retain manual ordering and deterministic ties', () => {
   assert.deepEqual(sortTasksByDate([task('b',null),task('a',null)]).map(t=>t.id),['a','b']);
 });
 
+test('completed tasks sort newest first across lists, with a fallback for older records', () => {
+  const old = { ...task('old', 300, 0, 1, true), completed_at: 100, updated_at: 500 };
+  const legacy = { ...task('legacy', null, 20, 1, true), updated_at: 200 };
+  const recent = { ...task('recent', 10, 30, 1, true), completed_at: 300 };
+  assert.deepEqual(sortTasksByDate([old, legacy, recent]).map(t => t.id), ['recent', 'legacy', 'old']);
+});
+
 test('undated groups come before overdue/today/future groups, with completed history last', () => {
   const groups = { '更远': [task('future', 100)], '已完成': [task('done', null, 0, 1, true)], '已过期': [task('overdue', 1)], '无日期': [task('none', null)], '今天': [task('today', 50)] };
   assert.deepEqual(getSortedGroupNames(groups), ['无日期', '已过期', '今天', '更远', '已完成']);
