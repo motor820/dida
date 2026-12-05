@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { taskService } from '../services';
+import { playCompletionSound, prepareCompletionSound } from '../services/completionSound';
 import { Task, RepeatRule } from '../types';
 
 export function useTasks(listId?: string, tagId?: string) {
@@ -197,7 +198,7 @@ export function useEmptyTrash() {
 export function useToggleTask() {
   const queryClient = useQueryClient();
 
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (taskId: string) => taskService.toggleTask(taskId),
     onSuccess: (updatedTask) => {
       
@@ -220,6 +221,7 @@ export function useToggleTask() {
 
       // 如果是完成操作，可能影响了子任务状态，需要失效该任务的子任务查询
       if (updatedTask.completed) {
+        void playCompletionSound();
         queryClient.invalidateQueries({ queryKey: ['subtasks', updatedTask.id] });
       }
 
@@ -229,6 +231,15 @@ export function useToggleTask() {
       queryClient.invalidateQueries({ queryKey: ['task', updatedTask.id] });
     },
   });
+
+  return {
+    ...mutation,
+    mutate: (...args: Parameters<typeof mutation.mutate>) => {
+      // Request audio access while still handling the user's click or keypress.
+      prepareCompletionSound();
+      mutation.mutate(...args);
+    },
+  };
 }
 
 export function useCreateTaskAfter() {
