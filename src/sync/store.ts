@@ -5,7 +5,7 @@ import { emptyState, LocalState, Kind, Operation, SyncRecord, mergeRecord, apply
 import { loadState, saveState, native } from './persistence';
 
 interface Pull { records: SyncRecord[]; cursor: number; until: number; has_more: boolean; time: number }
-export interface SyncStatus { ready: boolean; authorized: boolean; username: string; pending: number; syncing: boolean; error: string; lastSync: number; native: boolean }
+export interface SyncStatus { ready: boolean; authorized: boolean; username: string; pending: number; syncing: boolean; error: string; lastSync: number; native: boolean; sessionExpired: boolean }
 export const defaultLists: List[] = [
   [SmartListType.All, '所有任务', '📋'], [SmartListType.Today, '今天', '📅'], [SmartListType.Week, '最近7天', '📆'],
   [SmartListType.Inbox, '收集箱', '📥'], [SmartListType.Completed, '已完成', '✅'], [SmartListType.Trash, '垃圾桶', '🗑️'],
@@ -17,7 +17,7 @@ class OfflineStore {
   private chain: Promise<unknown> = Promise.resolve();
   private listeners = new Set<() => void>();
   private channel = !native && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('dida-sync-state') : undefined;
-  private status: SyncStatus = { ready: false, authorized: false, username: '', pending: 0, syncing: false, error: '', lastSync: 0, native };
+  private status: SyncStatus = { ready: false, authorized: false, username: '', pending: 0, syncing: false, error: '', lastSync: 0, native, sessionExpired: false };
   private snapshot = this.status;
   private timer?: ReturnType<typeof setTimeout>;
   constructor() {
@@ -45,7 +45,9 @@ class OfflineStore {
         const start = Date.now(); const result = await request<{ username: string; time: number }>('GET', '/auth/session');
         await this.change(s => { s.username = result.username; s.offset = result.time - (start + Date.now()) / 2; });
         this.status.authorized = true;
-      } catch { /* A Mac keeps its local database available offline. The web requires a valid session. */ }
+      } catch (error) {
+        this.status.sessionExpired = native && !!this.state.username && error instanceof ApiError && error.status === 401;
+      }
       this.status.ready = true; this.emit();
       window.addEventListener('online', () => { void this.sync(); });
       window.addEventListener('focus', () => { void this.sync(); });
@@ -60,17 +62,17 @@ class OfflineStore {
     const result = await request<{ username: string; time: number }>('POST', '/auth/login', { username, password, device_name: native ? 'Mac' : '网页浏览器' });
     if (this.state.username && this.state.username !== result.username) throw new Error('请先导出本地数据，再切换账号');
     await this.change(s => { s.username = result.username; s.offset = result.time - (start + Date.now()) / 2; });
-    this.status.authorized = true; this.status.error = ''; this.emit(); await this.sync();
+    this.status.authorized = true; this.status.sessionExpired = false; this.status.error = ''; this.emit(); await this.sync();
   }
   async logout(): Promise<void> {
     try { await request('POST', '/auth/logout', {}); } catch (e) { if (!(e instanceof ApiError && e.status === 401)) throw new Error('无法连接服务器注销会话，请联网后重试'); }
     if (native) await invoke('sync_forget_session');
     await this.exclusive(async () => { this.state = emptyState(); await saveState(this.state); });
-    this.status.authorized = false; this.status.error = ''; this.emit(true); this.channel?.postMessage('logout');
+    this.status.authorized = false; this.status.sessionExpired = false; this.status.error = ''; this.emit(true); this.channel?.postMessage('logout');
   }
   async changePassword(current_password: string, new_password: string) {
     await request('POST', '/auth/password', { current_password, new_password });
-    this.status.authorized = native; this.status.error = '密码已修改，请使用新密码重新登录同步'; this.emit();
+    this.status.authorized = native; this.status.sessionExpired = native; this.status.error = '密码已修改，请使用新密码重新登录同步'; this.emit();
   }
   async change<T>(fn: (state: LocalState) => T): Promise<T> {
     return this.exclusive(async () => {
@@ -108,6 +110,7 @@ class OfflineStore {
     try {
       const started = Date.now();
       const session = await request<{ username: string; epoch: string; time: number }>('GET', '/auth/session');
+      this.status.sessionExpired = false;
       await this.change(s => {
         s.offset = session.time - (started + Date.now()) / 2;
         if (s.epoch !== session.epoch) {
@@ -137,7 +140,11 @@ class OfflineStore {
       await this.change(s => { s.lastSync = Date.now(); });
     } catch (e) {
       this.status.error = e instanceof Error ? e.message : String(e);
-      if (e instanceof ApiError && e.status === 401) { this.status.error = '登录已失效，请重新登录；本机修改仍已保存'; if (!native) this.status.authorized = false; }
+      if (e instanceof ApiError && e.status === 401) {
+        this.status.error = '登录已失效，请重新登录；本机修改仍已保存';
+        this.status.sessionExpired = native;
+        if (!native) this.status.authorized = false;
+      }
     } finally { this.status.syncing = false; this.emit(); }
   }
   exportData(): string { return JSON.stringify({ format: 'dida-export-v1', tasks: this.values<Task>('task'), lists: this.values<List>('list'), tags: this.values<Tag>('tag') }, (key, value: unknown) => key === baselineKey ? undefined : value, 2); }
