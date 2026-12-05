@@ -87,6 +87,33 @@ test('parallel completions on two devices share all successor IDs', async () => 
   const [a, b] = await Promise.all([completionChanges(original, [original, child], original.due_date!), completionChanges(original, [original, child], original.due_date! + 1)]);
   assert.deepEqual(a.filter(c => c.initialize).map(c => c.id), b.filter(c => c.initialize).map(c => c.id));
 });
+test('finishing the last live subtask completes its ancestors and creates the next checklist', async () => {
+  const root = task();
+  const parent = task({ id: 'parent', parent_id: root.id, repeat_rule: null });
+  const child = task({ id: 'child', parent_id: parent.id, repeat_rule: null });
+  const done = task({ id: 'done', parent_id: root.id, repeat_rule: null, completed: true });
+  const deleted = task({ id: 'deleted', parent_id: parent.id, repeat_rule: null, is_deleted: true });
+  const tasks = [root, parent, child, done, deleted];
+  const now = root.due_date!;
+
+  const changes = await completionChanges(child, tasks, now);
+  assert.deepEqual(changes.filter(change => !change.initialize).map(change => change.id), [child.id, parent.id, root.id]);
+  const copies = changes.filter(change => change.initialize);
+  assert.equal(copies.length, 4);
+  assert.ok(copies.every(change => change.value.completed === false));
+  assert.equal(copies[0].id, await occurrenceId(root.id));
+});
+
+test('a pending sibling blocks parent completion and reopening a child does not toggle the parent', async () => {
+  const parent = task({ repeat_rule: null });
+  const child = task({ id: 'child', parent_id: parent.id, repeat_rule: null });
+  const sibling = task({ id: 'sibling', parent_id: parent.id, repeat_rule: null });
+  const now = parent.due_date!;
+  assert.deepEqual((await completionChanges(child, [parent, child, sibling], now)).map(change => change.id), [child.id]);
+
+  const reopened = await completionChanges({ ...child, completed: true }, [{ ...parent, completed: true }, child], now);
+  assert.deepEqual(reopened.map(change => [change.id, change.value.completed]), [[child.id, false]]);
+});
 test('reopening creates no successor and a second completion never resets an existing or deleted successor', async () => {
   const original = task(); const id = await occurrenceId(original.id);
   assert.equal((await completionChanges({ ...original, completed: true }, [original], original.due_date!)).length, 1);
