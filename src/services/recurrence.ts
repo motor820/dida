@@ -9,6 +9,29 @@ export async function occurrenceId(source: string): Promise<string> {
 }
 
 export async function completionChanges(task: Task, tasks: Task[], now: number, knownIds: ReadonlySet<string> = new Set(tasks.map(item => item.id))): Promise<TaskChange[]> {
+  const changes = await occurrenceCompletionChanges(task, tasks, now, knownIds);
+  if (task.completed || task.is_deleted) return changes;
+
+  const completedIds = new Set(changes.filter(change => change.value.completed === true).map(change => change.id));
+  const tasksById = new Map(tasks.map(item => [item.id, item]));
+  let parentId = task.parent_id;
+  const visited = new Set([task.id]);
+  while (parentId && !visited.has(parentId)) {
+    const parent = tasksById.get(parentId);
+    if (!parent || parent.is_deleted) break;
+    visited.add(parentId);
+    const hasOpenChild = tasks.some(child => child.parent_id === parent.id && !child.is_deleted && !child.completed && !completedIds.has(child.id));
+    if (hasOpenChild) break;
+    if (!parent.completed && !completedIds.has(parent.id)) {
+      changes.push(...await occurrenceCompletionChanges(parent, tasks, now, knownIds, false));
+      completedIds.add(parent.id);
+    }
+    parentId = parent.parent_id;
+  }
+  return changes;
+}
+
+async function occurrenceCompletionChanges(task: Task, tasks: Task[], now: number, knownIds: ReadonlySet<string>, completeDescendants = true): Promise<TaskChange[]> {
   const completed = !task.completed;
   const descendants: Task[] = [];
   const queue = [task.id], visited = new Set(queue);
@@ -18,7 +41,7 @@ export async function completionChanges(task: Task, tasks: Task[], now: number, 
       visited.add(child.id); descendants.push(child); queue.push(child.id);
     }
   }
-  const targets = completed ? [task, ...descendants.filter(child => !child.completed)] : [task];
+  const targets = completed && completeDescendants ? [task, ...descendants.filter(child => !child.completed)] : [task];
   const changes: TaskChange[] = targets.map(child => ({ kind: 'task', id: child.id, value: { completed, completed_at: completed ? now : null, updated_at: now } }));
   if (!completed || task.is_deleted || !task.repeat_rule || task.repeat_rule.type === 'none') return changes;
   if (task.due_date == null) throw new Error('请先为重复任务设置日期');

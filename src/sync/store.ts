@@ -6,6 +6,7 @@ import { emptyState, LocalState, Kind, Operation, SyncRecord, mergeRecord, apply
 import { loadState, saveState, native, hasNativeSession, forgetNativeSession } from './persistence';
 
 interface Pull { records: SyncRecord[]; cursor: number; until: number; has_more: boolean; time: number }
+type RecordUpdate = { kind: Kind; id: string; value: { [key: string]: unknown }; initialize?: boolean };
 export interface SyncStatus { ready: boolean; authorized: boolean; username: string; pending: number; syncing: boolean; error: string; lastSync: number; native: boolean }
 export const defaultLists: List[] = [
   [SmartListType.All, '所有任务', '📋'], [SmartListType.Today, '今天', '📅'], [SmartListType.Week, '最近7天', '📆'],
@@ -70,9 +71,9 @@ class OfflineStore {
     await request('POST', '/auth/password', { current_password, new_password });
     this.status.authorized = native; this.status.error = '密码已修改，请使用新密码重新登录同步'; this.emit();
   }
-  async change<T>(fn: (state: LocalState) => T): Promise<T> {
+  async change<T>(fn: (state: LocalState) => T | Promise<T>): Promise<T> {
     return this.exclusive(async () => {
-      const next = await loadState(); const result = fn(next);
+      const next = await loadState(); const result = await fn(next);
       await saveState(next); this.state = next; this.emit(true); this.channel?.postMessage('changed'); return result;
     });
   }
@@ -80,11 +81,10 @@ class OfflineStore {
     return Object.values(this.state.records).filter(r => r.kind === kind && r.fields.__deleted?.value !== true)
       .map(r => decodeRecord<T>(r));
   }
-  recordIds(kind: Kind): string[] { return Object.values(this.state.records).filter(record => record.kind === kind).map(record => record.id); }
   async put(kind: Kind, value: { id: string; [key: string]: unknown }): Promise<void> { await this.batch([{ kind, id: value.id, value }]); }
-  async batch(updates: { kind: Kind; id: string; value: { [key: string]: unknown }; initialize?: boolean }[]): Promise<void> {
-    await this.change(s => {
-      for (const update of updates) {
+  async batch(updates: RecordUpdate[] | ((state: LocalState) => Promise<RecordUpdate[]>)): Promise<void> {
+    await this.change(async s => {
+      for (const update of typeof updates === 'function' ? await updates(s) : updates) {
         const old = s.records[`${update.kind}:${update.id}`];
         if (old?.fields.__deleted?.value === true) continue;
         if (update.value.__deleted !== true) {
