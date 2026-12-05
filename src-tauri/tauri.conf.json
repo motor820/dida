@@ -17,7 +17,8 @@
         "width": 1420,
         "height": 827,
         "label": "main",
-        "resizable": true
+        "resizable": true,
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {

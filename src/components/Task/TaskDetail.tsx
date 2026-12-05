@@ -31,7 +31,10 @@ import {
 } from '@dnd-kit/sortable';
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 
+import { useLocalDay } from '../../hooks/useLocalDay';
+
 export default function TaskDetail() {
+  useLocalDay();
   const { selectedTaskId, setSelectedTaskId, selectedListId, taskChecklistViews, setTaskChecklistView } = useAppStore();
   
   const { showAlert } = useAlertStore();

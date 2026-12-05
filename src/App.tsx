@@ -6,6 +6,8 @@ import AlertDialog from './components/Common/AlertDialog';
 import ReminderManager from './components/Task/ReminderManager';
 import { useAlertStore } from './store/useAlertStore';
 import SyncGate from './components/Sync/SyncGate';
+import { android } from './sync/android';
+import MobileWorkspace from './components/Mobile/MobileWorkspace';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -24,12 +26,10 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <SyncGate>
-      <MainLayout>
-        <TaskWorkspace />
-      </MainLayout>
+      {android ? <MobileWorkspace /> : <MainLayout><TaskWorkspace /></MainLayout>}
       <Toast />
       <AlertDialog />
-      <ReminderManager />
+      {!android && <ReminderManager />}
       </SyncGate>
     </QueryClientProvider>
   );

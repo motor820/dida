@@ -12,13 +12,14 @@ interface DatePickerProps {
   reminder?: string;
   repeat_rule?: RepeatRule | null;
   onSelect: (timestamp: number | undefined, reminder?: string, repeat_rule?: RepeatRule | null) => void;
+  showReminder?: boolean;
   onCancel?: () => void;
 }
 const repeatTypes = [RepeatType.None, RepeatType.Daily, RepeatType.Weekly, RepeatType.Monthly, RepeatType.Quarterly, RepeatType.Yearly, RepeatType.Weekday, RepeatType.Custom];
 const dateOnly = (timestamp?: number) => timestamp ? new Date(timestamp * 1000) : new Date();
 const timeOnly = (timestamp?: number) => timestamp && format(new Date(timestamp * 1000), 'HH:mm') !== '00:00' ? format(new Date(timestamp * 1000), 'HH:mm') : '';
 
-export default function DatePicker({ selectedDate, reminder: initialReminder, repeat_rule: initialRepeat, onSelect, onCancel }: DatePickerProps) {
+export default function DatePicker({ selectedDate, reminder: initialReminder, repeat_rule: initialRepeat, showReminder = true, onSelect, onCancel }: DatePickerProps) {
   const calendarRef = useRef<HTMLDivElement>(null);
   const [date, setDate] = useState(() => dateOnly(selectedDate));
   const [month, setMonth] = useState(() => dateOnly(selectedDate));
@@ -113,10 +114,10 @@ export default function DatePicker({ selectedDate, reminder: initialReminder, re
     </div>
     <button type="button" className={rowClass} aria-expanded={expanded === 'time'} onClick={() => toggle('time')}><span className="flex items-center gap-3"><Clock className="w-4 h-4 text-gray-400" />时间</span><span>{time || '未设置'}</span></button>
     {expanded === 'time' && <div className="flex items-center justify-between px-3 py-2 gap-2"><input aria-label="具体时间" type="time" value={time} onChange={event => setTime(event.target.value)} className="min-w-0 border border-gray-200 rounded px-2 py-1 text-sm" /><button type="button" aria-label="清除时间" onClick={() => setTime('')}><X className="w-4 h-4 text-gray-400" /></button></div>}
-    <button type="button" className={rowClass} aria-expanded={expanded === 'reminder'} onClick={() => toggle('reminder')}><span className="flex items-center gap-3"><Bell className="w-4 h-4 text-gray-400" />提醒</span><span>{REMINDER_OPTIONS.find(option => option.value === reminder)?.label || '不提醒'}</span></button>
+    {showReminder && <><button type="button" className={rowClass} aria-expanded={expanded === 'reminder'} onClick={() => toggle('reminder')}><span className="flex items-center gap-3"><Bell className="w-4 h-4 text-gray-400" />提醒</span><span>{REMINDER_OPTIONS.find(option => option.value === reminder)?.label || '不提醒'}</span></button>
     {expanded === 'reminder' && <div className="rounded-lg border border-gray-100 py-1">{REMINDER_OPTIONS.map(option => <button type="button" key={option.value} className={`${rowClass} ${reminder === option.value ? 'text-blue-500' : ''}`} onClick={() => {
       setReminder(option.value); if (option.value !== 'none' && !time) setTime('21:00'); setExpanded(null);
-    }}>{option.label}</button>)}</div>}
+    }}>{option.label}</button>)}</div>}</>}
     <button type="button" className={rowClass} aria-expanded={expanded === 'repeat' || custom} onClick={() => toggle('repeat')}><span className="flex items-center gap-3"><RefreshCw className="w-4 h-4 text-gray-400" />重复</span><span className="text-right">{repeatLabel(repeat, timestamp())}</span></button>
     {expanded === 'repeat' && <div className="rounded-lg border border-gray-100 bg-white shadow-sm py-1">
       {repeatTypes.map(type => <button type="button" key={type} className={rowClass} onClick={() => preset(type)}>{type === RepeatType.Custom ? '自定义重复' : repeatLabel(type === RepeatType.None ? null : { type, daysOfWeek: [date.getDay()], dayOfMonth: date.getDate(), monthOfYear: date.getMonth() + 1 }, timestamp())}</button>)}

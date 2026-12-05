@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { Task, List, Tag, SmartListType } from '../types';
+import { android } from './android';
 import { request, ApiError } from './api';
 import { emptyState, LocalState, Kind, Operation, SyncRecord, mergeRecord, applyOperation, stamp, uid, decodeRecord, changedFields, validateImport, observeClock, baselineKey } from './model';
-import { loadState, saveState, native } from './persistence';
+import { loadState, saveState, native, hasNativeSession, forgetNativeSession } from './persistence';
 
 interface Pull { records: SyncRecord[]; cursor: number; until: number; has_more: boolean; time: number }
 export interface SyncStatus { ready: boolean; authorized: boolean; username: string; pending: number; syncing: boolean; error: string; lastSync: number; native: boolean }
@@ -39,7 +40,7 @@ class OfflineStore {
     if (this.status.ready) return;
     if (!this.started) this.started = (async () => {
       await this.exclusive(async () => { this.state = await loadState(); await saveState(this.state); });
-      if (native) this.status.authorized = !!this.state.username || await invoke<boolean>('sync_has_session');
+      if (native) this.status.authorized = !!this.state.username || await hasNativeSession();
       if (native) { this.status.ready = true; this.emit(); }
       try {
         const start = Date.now(); const result = await request<{ username: string; time: number }>('GET', '/auth/session');
@@ -47,9 +48,6 @@ class OfflineStore {
         this.status.authorized = true;
       } catch { /* A Mac keeps its local database available offline. The web requires a valid session. */ }
       this.status.ready = true; this.emit();
-      window.addEventListener('online', () => { void this.sync(); });
-      window.addEventListener('focus', () => { void this.sync(); });
-      setInterval(() => { if (document.visibilityState === 'visible') void this.sync(); }, 15000);
       if (this.status.authorized) void this.sync();
     })();
     return this.started;
@@ -57,14 +55,14 @@ class OfflineStore {
   async useOffline() { if (!native) return; this.status.authorized = true; this.emit(); }
   async login(username: string, password: string): Promise<void> {
     const start = Date.now();
-    const result = await request<{ username: string; time: number }>('POST', '/auth/login', { username, password, device_name: native ? 'Mac' : '网页浏览器' });
+    const result = await request<{ username: string; time: number }>('POST', '/auth/login', { username, password, device_name: android ? 'Android' : native ? 'Mac' : '网页浏览器' });
     if (this.state.username && this.state.username !== result.username) throw new Error('请先导出本地数据，再切换账号');
     await this.change(s => { s.username = result.username; s.offset = result.time - (start + Date.now()) / 2; });
     this.status.authorized = true; this.status.error = ''; this.emit(); await this.sync();
   }
   async logout(): Promise<void> {
     try { await request('POST', '/auth/logout', {}); } catch (e) { if (!(e instanceof ApiError && e.status === 401)) throw new Error('无法连接服务器注销会话，请联网后重试'); }
-    if (native) await invoke('sync_forget_session');
+    if (native) await forgetNativeSession();
     await this.exclusive(async () => { this.state = emptyState(); await saveState(this.state); });
     this.status.authorized = false; this.status.error = ''; this.emit(true); this.channel?.postMessage('logout');
   }
